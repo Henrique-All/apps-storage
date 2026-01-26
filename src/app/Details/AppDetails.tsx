@@ -1,5 +1,3 @@
-/* eslint-disable import/namespace */
-import ScreenshotsCarousel from "@/src/components/Carrocel";
 import { useAppInstallation } from "@/src/hooks/checkApp";
 import AntDesign from "@expo/vector-icons/AntDesign";
 import Entypo from "@expo/vector-icons/Entypo";
@@ -29,6 +27,7 @@ interface AppItem {
   size: string;
   thumb: string;
   packageName: string;
+  scheme: string;
   developer: string;
   developerWebsite: string;
   privacyPolicy: string;
@@ -53,7 +52,7 @@ export default function AppDetail() {
     markAsInstalled,
     refreshInstallStatus,
     loading,
-  } = useAppInstallation(app.packageName);
+  } = useAppInstallation(app.packageName, app.scheme);
 
   const [progressMap, setProgressMap] = useState<{ [key: string]: number }>({});
   const [downloadedSizeMap, setDownloadedSizeMap] = useState<{
@@ -68,8 +67,9 @@ export default function AppDetail() {
   // Normaliza versões para comparação (remove espaços e sufixos)
   // Normaliza versões (remove espaços, 'v', etc)
   const normalize = (v?: string | null) => {
-    if (!v) return "";
-    return v.replace(/v/gi, "").trim(); // Remove 'v' ou 'V' se tiver
+    if (!v || v === "" || v === "?") return "";
+    // Remove 'v', espaços e garante que 1.0 e 1.0.0 sejam tratados com cautela
+    return v.toLowerCase().replace(/v/gi, "").trim();
   };
 
   const sameVersion =
@@ -562,12 +562,6 @@ export default function AppDetail() {
               </Text>
             </View>
           )}
-
-        {Array.isArray(app.screenshots) && app.screenshots.length > 0 && (
-          <View style={{ paddingVertical: 12 }}>
-            <ScreenshotsCarousel screenshots={app.screenshots} />
-          </View>
-        )}
 
         <View style={{ padding: 16 }}>
           <View

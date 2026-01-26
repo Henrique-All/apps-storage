@@ -1,7 +1,6 @@
-// src/hooks/checkApp.ts ATUALIZADO
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Linking from "expo-linking";
 import { useCallback, useEffect, useState } from "react";
+import AppInstalledModule from "./AppInstalledModule";
 
 export const useAppInstallation = (packageName: string, scheme?: string) => {
   const [isInstalled, setIsInstalled] = useState(false);
@@ -11,37 +10,29 @@ export const useAppInstallation = (packageName: string, scheme?: string) => {
   const checkInstallation = useCallback(async () => {
     setLoading(true);
     try {
-      let found = false;
+      // USANDO O MÓDULO NATIVO:
+      const installed = await AppInstalledModule.isAppInstalled(packageName);
 
-      // 1. Tenta verificar "fisicamente" se o app responde ao Scheme
-      if (scheme) {
-        // CORREÇÃO AQUI: Use a variável scheme dinamicamente
-        // Antes estava: "gvapp://", agora fica genérico para qualquer app
-        found = await Linking.canOpenURL(`${scheme}://`);
-      }
-
-      // 2. Se não achou pelo scheme, verifica se temos salvo no AsyncStorage
-      const savedVersion = await AsyncStorage.getItem(
-        `installed_${packageName}`,
-      );
-
-      if (found || savedVersion) {
+      if (installed) {
+        // Busca a versão real direto do Android (Ex: "1.0")
+        const version =
+          await AppInstalledModule.getInstalledVersion(packageName);
         setIsInstalled(true);
-        setInstalledVersion(savedVersion || "Instalado");
+        setInstalledVersion(version);
       } else {
         setIsInstalled(false);
         setInstalledVersion(null);
       }
     } catch (error) {
-      console.error("Erro ao verificar instalação:", error);
-      setIsInstalled(false);
+      console.error("Erro nativo:", error);
     } finally {
       setLoading(false);
     }
-  }, [packageName, scheme]);
+  }, [packageName]);
 
   const markAsInstalled = async (version: string) => {
     await AsyncStorage.setItem(`installed_${packageName}`, version);
+    // Recarrega o status imediatamente
     checkInstallation();
   };
 

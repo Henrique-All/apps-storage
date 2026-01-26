@@ -1,13 +1,16 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as BackgroundTask from "expo-background-task";
 import * as Notifications from "expo-notifications";
 import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
+// Verifique se o caminho do seu módulo nativo está correto:
+import AppInstalledModule from "../hooks/AppInstalledModule";
 
 const TASK_NAME = "CHECK_FOR_APP_UPDATES";
-const JSON_URL = "SUA_URL_AQUI";
+const JSON_URL =
+  "https://raw.githubusercontent.com/Henrique-All/my-apks-versions/master/apps.json";
 
+// 1. Configuração do comportamento da notificação
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -18,63 +21,78 @@ Notifications.setNotificationHandler({
   }),
 });
 
+// 2. Definição da Tarefa de Background
 TaskManager.defineTask(TASK_NAME, async () => {
   console.log("🚀 A TASK ACORDOU!");
   try {
-    // Aguarda 1.5s para garantir que o SO liberou a rede para o processo
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-
-    const response = await fetch(JSON_URL, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "Cache-Control": "no-cache",
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(`Erro HTTP: ${response.status}`);
-    }
-
+    // Busca o JSON matando o cache do GitHub com timestamp
+    const response = await fetch(`${JSON_URL}?t=${Date.now()}`);
     const remoteApps = await response.json();
-    console.log(`🟢 JSON baixado: ${remoteApps.length} apps.`);
+
     for (const app of remoteApps) {
-      const installedVersion = await AsyncStorage.getItem(
-        `installed_${app.packageName}`,
-      );
-      console.log(
-        `🧐 Checando ${app.name}: Local=${installedVersion} | Remoto=${app.version}`,
+      // Verifica se o app está instalado via Módulo Nativo
+      const isInstalled = await AppInstalledModule.isAppInstalled(
+        app.packageName,
       );
 
-      if (installedVersion) {
-        // Force a comparação ser verdadeira para teste se precisar:
-        // if (true) {
-        if (app.version.trim() !== installedVersion.trim()) {
-          console.log("🚀 Versão nova detectada! Tentando notificar...");
-          await Notifications.scheduleNotificationAsync({
-            content: {
-              title: "Atualização Disponível! 🚀",
-              body: `Nova versão ${app.version} do ${app.name} está disponível.`,
-              // Se o TS reclamar de 'android', use esta propriedade:
-              ...Platform.select({
-                android: {
-                  channelId: "updates",
-                },
-                ios: {},
-              }),
-            } as Notifications.NotificationContentInput, // Força a tipagem se necessário
-            trigger: null,
-          });
-          console.log("✅ Notificação enviada para o sistema");
-        }
+      if (!isInstalled) {
+        console.log(
+          `❌ ${app.name} não está no sistema. Limpando AsyncStorage.`,
+        );
+        await AsyncStorage.removeItem(`installed_${app.packageName}`);
+        continue;
+      }
+
+      // Busca a versão real que o Android informa (Ex: "1.0.0")
+      const localVersionRaw = await AppInstalledModule.getInstalledVersion(
+        app.packageName,
+      );
+
+      const normalize = (v?: string | null) =>
+        v ? v.replace(/v/gi, "").trim() : "";
+
+      const localV = normalize(localVersionRaw);
+      const remoteV = normalize(app.version);
+
+      // Converte para número para evitar erro de "1.0" vs "1.0.0"
+      const versionLocalNum = parseFloat(localV);
+      const versionRemoteNum = parseFloat(remoteV);
+
+      console.log(
+        `🧐 [${app.name}] Sistema: ${versionLocalNum} | Nuvem: ${versionRemoteNum}`,
+      );
+
+      // SÓ NOTIFICA SE: tiver versão no sistema E a da nuvem for MAIOR que a local
+      if (!isNaN(versionLocalNum) && versionRemoteNum > versionLocalNum) {
+        console.log(
+          `📣 Notificando: Nova versão encontrada (${versionRemoteNum})`,
+        );
+
+        await Notifications.scheduleNotificationAsync({
+          identifier: `update-${app.packageName}`,
+          content: {
+            title: `Atualização: ${app.name} 🚀`,
+            body: `Versão ${app.version} disponível. Toque para baixar.`,
+            data: { appData: app },
+            ...Platform.select({
+              android: {
+                channelId: "updates",
+                largeIcon: app.icon,
+                color: "#011A47",
+              },
+            }),
+          } as Notifications.NotificationContentInput,
+          trigger: null,
+        });
+      } else {
+        console.log(`✅ ${app.name} está em dia.`);
       }
     }
-    return 1; // Success
   } catch (error) {
     console.error("🔴 Erro na Task:", error);
-    return 3; // Failed
+    return 3; // Erro
   }
+  return 1; // Sucesso
 });
 
 export async function registerBackgroundFetchAsync() {
@@ -88,16 +106,18 @@ export async function registerBackgroundFetchAsync() {
     });
   }
 
-  // 2. Registra a tarefa de background
+  // 2. Verifica e limpa registros antigos antes de registrar novamente
   try {
-    await TaskManager.unregisterTaskAsync(TASK_NAME);
-  } catch (err) {}
+    const isRegistered = await TaskManager.isTaskRegisteredAsync(TASK_NAME);
+    if (isRegistered) {
+      await TaskManager.unregisterTaskAsync(TASK_NAME);
+    }
+  } catch (err) {
+    console.log("Erro ao limpar task anterior:", err);
+  }
 
+  // 3. Registro correto (apenas minimumInterval é aceito aqui)
   return BackgroundTask.registerTaskAsync(TASK_NAME, {
-    minimumInterval: 60 * 15,
+    minimumInterval: 60 * 15, // 15 minutos (tempo mínimo do Android)
   });
-}
-export async function requestNotificationPermission() {
-  const { status } = await Notifications.requestPermissionsAsync();
-  return status === "granted";
 }

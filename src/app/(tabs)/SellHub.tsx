@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
+  Linking,
   Text,
   TouchableOpacity,
   View,
@@ -17,11 +18,12 @@ interface AppItem {
   id: string;
   name: string;
   version: string;
-  installedVersion?: string; // versão já instalada (se houver)
+  installedVersion?: string | null; // Adicione o "| null" aqui
   icon: string;
   apk: string;
   type: string;
   packageName: string;
+  scheme?: string; // Aproveite para garantir que o scheme existe no tipo
 }
 
 export default function SellHub() {
@@ -32,30 +34,41 @@ export default function SellHub() {
 
   // Pedir permissão para notificações
   useEffect(() => {
-    const requestPermissions = async () => {
-      const { status } = await Notifications.requestPermissionsAsync();
-      if (status !== "granted") {
-        alert("Permissão para notificações negada!");
-      }
-    };
-    requestPermissions();
-  }, []);
-
-  // Carregar lista de apps
-  useEffect(() => {
     fetch(
       "https://raw.githubusercontent.com/Henrique-All/my-apks-versions/master/apps.json",
     )
       .then((res) => res.json())
       .then(async (data: AppItem[]) => {
-        setApps(data);
-        // PARA TESTE: Salva uma versão falsa '1.0.0' para o primeiro app
-        if (data.length > 0) {
-          await AsyncStorage.setItem(
-            `installed_${data[0].packageName}`,
-            "1.0.0",
-          );
-        }
+        const updatedApps = await Promise.all(
+          data.map(async (app) => {
+            // Verificamos se o app está instalado no Android de verdade
+            const schemeUrl = `${app.scheme}://`;
+            const isInstalled = await Linking.canOpenURL(schemeUrl).catch(
+              () => false,
+            );
+
+            if (!isInstalled) {
+              // Se não tá instalado, limpamos o lixo e retornamos 0.0.0
+              await AsyncStorage.removeItem(`installed_${app.packageName}`);
+              return { ...app, installedVersion: null };
+            }
+
+            // Se tá instalado, pegamos a versão do banco
+            const localVersion = await AsyncStorage.getItem(
+              `installed_${app.packageName}`,
+            );
+            return { ...app, installedVersion: localVersion || "0.0.0" };
+          }),
+        );
+
+        setApps(updatedApps);
+        setLoading(false);
+
+        // 2. Só checamos updates para quem ESTÁ instalado
+        checkForUpdates(updatedApps);
+      })
+      .catch((err) => {
+        console.error("Erro ao carregar apps:", err);
         setLoading(false);
       });
   }, []);
@@ -63,8 +76,14 @@ export default function SellHub() {
   // Verificar se há versões novas e enviar notificação
   const checkForUpdates = (appsList: AppItem[]) => {
     appsList.forEach((app) => {
-      if (app.installedVersion && app.installedVersion !== app.version) {
+      // TRAVA DE SEGURANÇA: Só notifica se tiver uma versão instalada detectada
+      if (
+        app.installedVersion &&
+        app.installedVersion !== "0.0.0" &&
+        app.installedVersion !== app.version
+      ) {
         sendNotification(
+          app.packageName, // Passamos o ID para evitar duplicados
           `${app.name} tem uma nova versão!`,
           `Versão ${app.version} disponível para download.`,
         );
@@ -72,15 +91,13 @@ export default function SellHub() {
     });
   };
 
-  // Enviar notificação local
-  const sendNotification = async (title: string, body: string) => {
+  const sendNotification = async (id: string, title: string, body: string) => {
     await Notifications.scheduleNotificationAsync({
+      identifier: `foreground-${id}`, // Identifier evita que a mesma notificação repita várias vezes
       content: { title, body, sound: true },
-      trigger: null, // envia imediatamente
+      trigger: null,
     });
   };
-
-  // Download de APK com progresso
 
   if (loading) {
     return (
