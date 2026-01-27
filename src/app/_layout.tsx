@@ -2,7 +2,6 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { Alert } from "react-native";
 import "react-native-reanimated";
 
 // ADICIONE ESTE IMPORT AQUI (Sem chaves, para carregar o arquivo todo)
@@ -24,7 +23,6 @@ export default function RootLayout() {
       const granted = await requestNotificationPermission();
       if (granted) {
         await registerBackgroundFetchAsync();
-        Alert.alert("Sucesso", "Serviço registrado no Android!");
       }
     }
     setup();

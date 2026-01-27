@@ -10,7 +10,7 @@ const TASK_NAME = "CHECK_FOR_APP_UPDATES";
 const JSON_URL =
   "https://raw.githubusercontent.com/Henrique-All/my-apks-versions/master/apps.json";
 
-// 1. Configuração do comportamento da notificação
+// 1. Configuração do comportamento da notificação (Foreground)
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -23,56 +23,55 @@ Notifications.setNotificationHandler({
 
 // 2. Definição da Tarefa de Background
 TaskManager.defineTask(TASK_NAME, async () => {
-  console.log("🚀 A TASK ACORDOU!");
+  console.log("🚀 [TASK V3] ACORDOU!");
   try {
-    // Busca o JSON matando o cache do GitHub com timestamp
     const response = await fetch(`${JSON_URL}?t=${Date.now()}`);
     const remoteApps = await response.json();
 
     for (const app of remoteApps) {
-      // Verifica se o app está instalado via Módulo Nativo
       const isInstalled = await AppInstalledModule.isAppInstalled(
         app.packageName,
       );
 
       if (!isInstalled) {
-        console.log(
-          `❌ ${app.name} não está no sistema. Limpando AsyncStorage.`,
-        );
+        console.log(`❌ ${app.name} desinstalado.`);
         await AsyncStorage.removeItem(`installed_${app.packageName}`);
         continue;
       }
 
-      // Busca a versão real que o Android informa (Ex: "1.0.0")
       const localVersionRaw = await AppInstalledModule.getInstalledVersion(
         app.packageName,
       );
 
-      const normalize = (v?: string | null) =>
-        v ? v.replace(/v/gi, "").trim() : "";
+      const clean = (v?: string | null) =>
+        v ? v.toLowerCase().replace(/v/gi, "").trim() : "";
 
-      const localV = normalize(localVersionRaw);
-      const remoteV = normalize(app.version);
+      const localV = clean(localVersionRaw);
+      const remoteV = clean(app.version);
 
-      // Converte para número para evitar erro de "1.0" vs "1.0.0"
-      const versionLocalNum = parseFloat(localV);
-      const versionRemoteNum = parseFloat(remoteV);
+      // Comparação de segurança identica
+      if (localV === remoteV) {
+        console.log(
+          `✅ [${app.name}] Tudo igual: "${localV}" == "${remoteV}".`,
+        );
+        continue;
+      }
+
+      const nLocal = parseFloat(localV);
+      const nRemote = parseFloat(remoteV);
 
       console.log(
-        `🧐 [${app.name}] Sistema: ${versionLocalNum} | Nuvem: ${versionRemoteNum}`,
+        `🧐 [${app.name}] Analisando -> Sistema: ${nLocal} | Nuvem: ${nRemote}`,
       );
 
-      // SÓ NOTIFICA SE: tiver versão no sistema E a da nuvem for MAIOR que a local
-      if (!isNaN(versionLocalNum) && versionRemoteNum > versionLocalNum) {
-        console.log(
-          `📣 Notificando: Nova versão encontrada (${versionRemoteNum})`,
-        );
+      if (!isNaN(nLocal) && nRemote > nLocal) {
+        console.log(`📣 NOTIFICANDO AGORA: ${nRemote} é maior que ${nLocal}`);
 
         await Notifications.scheduleNotificationAsync({
           identifier: `update-${app.packageName}`,
           content: {
             title: `Atualização: ${app.name} 🚀`,
-            body: `Versão ${app.version} disponível. Toque para baixar.`,
+            body: `Versão ${app.version} disponível.`,
             data: { appData: app },
             ...Platform.select({
               android: {
@@ -85,18 +84,28 @@ TaskManager.defineTask(TASK_NAME, async () => {
           trigger: null,
         });
       } else {
-        console.log(`✅ ${app.name} está em dia.`);
+        console.log(`ℹ️ [${app.name}] Versão diferente mas não é maior.`);
       }
     }
   } catch (error) {
     console.error("🔴 Erro na Task:", error);
-    return 3; // Erro
+    return 3;
   }
-  return 1; // Sucesso
+  return 1;
 });
 
+// 3. Função para Pedir Permissão (ESSA ESTAVA FALTANDO!)
+export async function requestNotificationPermission() {
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== "granted") {
+    const { status: newStatus } = await Notifications.requestPermissionsAsync();
+    return newStatus === "granted";
+  }
+  return true;
+}
+
+// 4. Função para registrar o serviço
 export async function registerBackgroundFetchAsync() {
-  // 1. Configura o Canal de Notificação (Obrigatório para Android 8+)
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("updates", {
       name: "Atualizações de Apps",
@@ -106,7 +115,6 @@ export async function registerBackgroundFetchAsync() {
     });
   }
 
-  // 2. Verifica e limpa registros antigos antes de registrar novamente
   try {
     const isRegistered = await TaskManager.isTaskRegisteredAsync(TASK_NAME);
     if (isRegistered) {
@@ -116,8 +124,7 @@ export async function registerBackgroundFetchAsync() {
     console.log("Erro ao limpar task anterior:", err);
   }
 
-  // 3. Registro correto (apenas minimumInterval é aceito aqui)
   return BackgroundTask.registerTaskAsync(TASK_NAME, {
-    minimumInterval: 60 * 15, // 15 minutos (tempo mínimo do Android)
+    minimumInterval: 60 * 15, // 15 minutos
   });
 }

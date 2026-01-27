@@ -96,101 +96,49 @@ export default function AppDetail() {
   const openInstaller = async (fileUri: string, version: string) => {
     try {
       // Converte file:// para content:// usando FileProvider
+
       const contentUri = await FileSystem.getContentUriAsync(fileUri);
 
       await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
         data: contentUri,
         type: "application/vnd.android.package-archive",
-        flags: 1 | 64, // FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK
+        flags: 1 | 64,
       });
 
       // Pergunta ao usuário antes de marcar como instalado
       // Dentro do openInstaller ou após o sucesso do download:
-
-      Alert.alert(
-        "Instalação",
-        "A instalação foi concluída com sucesso?",
-        [
-          {
-            text: "Não",
-            style: "cancel",
-            onPress: () => console.log("Usuário disse que não instalou"),
-          },
-          {
-            text: "Sim",
-            onPress: async () => {
-              // AQUI É O PULO DO GATO:
-              // Passamos a versão que acabamos de baixar (app.version)
-              await markAsInstalled(app.version);
-
-              // Força a atualização visual do botão
-              await refreshInstallStatus();
-            },
-          },
-        ],
-        { cancelable: true },
-      );
     } catch (error: any) {
       console.error("Erro ao abrir instalador:", error);
 
       // Se falhar, tenta com ACTION_INSTALL_PACKAGE
       try {
         const contentUri = await FileSystem.getContentUriAsync(fileUri);
-        await IntentLauncher.startActivityAsync(
-          "android.intent.action.INSTALL_PACKAGE",
-          {
-            data: contentUri,
-            type: "application/vnd.android.package-archive",
-            flags: 1 | 64,
-          },
-        );
 
-        Alert.alert(
-          "Instalação",
-          "A instalação foi concluída com sucesso?",
-          [
-            { text: "Não", style: "cancel" },
-            {
-              text: "Sim",
-              onPress: async () => {
-                await markAsInstalled(version);
-                await refreshInstallStatus();
-              },
-            },
-          ],
-          { cancelable: true },
-        );
-      } catch (fallbackError) {
-        Alert.alert(
-          "Erro ao instalar",
-          "Não foi possível abrir o instalador. Verifique se você permitiu a instalação de apps de fontes desconhecidas.",
-          [
-            { text: "Cancelar", style: "cancel" },
-            {
-              text: "Abrir Configurações",
-              onPress: async () => {
-                try {
-                  await IntentLauncher.startActivityAsync(
-                    "android.settings.MANAGE_UNKNOWN_APP_SOURCES",
-                  );
-                } catch (e) {
-                  console.log("Erro ao abrir configurações:", e);
-                }
-              },
-            },
-          ],
-        );
-      }
+        await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
+          data: contentUri,
+          type: "application/vnd.android.package-archive",
+          flags: 1 | 64,
+        });
+      } catch (fallbackError) {}
     }
   };
 
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", (nextAppState) => {
-      if (nextAppState === "active") {
-        // Quando o app volta ao foreground, verifica novamente
-        refreshInstallStatus();
-      }
-    });
+    const subscription = AppState.addEventListener(
+      "change",
+      async (nextAppState) => {
+        if (nextAppState === "active") {
+          // Quando o usuário volta ao Hub após instalar o APK:
+          console.log("Revisando status de instalação automaticamente...");
+
+          // 1. O Hook useAppInstallation vai rodar o checkInstallation nativo
+          await refreshInstallStatus();
+
+          // 2. Opcional: Se você ainda usa AsyncStorage para algo,
+          // o módulo nativo agora é sua "fonte da verdade".
+        }
+      },
+    );
 
     return () => {
       subscription.remove();

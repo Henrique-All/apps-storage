@@ -22,7 +22,6 @@
         "ACCESS_NETWORK_STATE",
         "FOREGROUND_SERVICE"
       ],
-
       "adaptiveIcon": {
         "backgroundColor": "#011A47",
         "foregroundImage": "./src/assets/images/adaptive-icon.png"
@@ -36,25 +35,17 @@
       "favicon": "./src/assets/images/favicon.png"
     },
     "plugins": [
-      "expo-file-system",
       "expo-router",
-      "expo-task-manager",
-      "expo-background-task",
       "expo-notifications",
-      "./withAndroidQueries",
+      "./withGsaNative",
       [
-        "expo-splash-screen",
+        "expo-build-properties",
         {
-          "image": "./src/assets/images/splash-icon.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
-          "backgroundColor": "#011A47",
-          "dark": {
-            "backgroundColor": "#011A47"
+          "android": {
+            "extraProguardRules": "-keep class com.gsa.gsahub.** { *; }\n-keepclassmembers class * extends com.facebook.react.bridge.NativeModule { public <methods>; }"
           }
         }
-      ],
-      "expo-background-task"
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

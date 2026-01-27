@@ -73,6 +73,8 @@ export default function SellHub() {
       });
   }, []);
 
+  // Carregar lista de apps
+
   // Verificar se há versões novas e enviar notificação
   const checkForUpdates = (appsList: AppItem[]) => {
     appsList.forEach((app) => {
